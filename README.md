@@ -2,9 +2,9 @@
 
 **Multi-Modal Hybrid Search & Agentic Retrieval Engine with Claim Verification**
 
-ChampSearch is an open-development research project by Abdur Rahman Ohi (`@ohi07`). It aims to improve retrieval from complex documents containing tables, charts and cross-document dependencies through layout-aware parsing, tri-modal retrieval, knowledge-graph traversal, and Natural Language Inference (NLI) entailment scoring.
+ChampSearch is an Apache-2.0 open-source research project by Abdur Rahman Ohi (`@ohi07`). It aims to improve retrieval from complex documents containing tables, charts and cross-document dependencies through layout-aware parsing, tri-modal retrieval, knowledge-graph traversal, and Natural Language Inference (NLI) entailment scoring.
 
-> **Status: v0.1.0 — Phase 1 infrastructure scaffold.** The architecture below is a plan, not an implemented retrieval engine. NLI is probabilistic; its threshold is a decision rule, not a guarantee of factual accuracy. No benchmark results have been measured.
+> **v0.2.0 — Phase 2.** The CLI ingests and indexes a local PDF. Retrieval, answer generation, verification, API and evaluation are still planned. NLI is probabilistic; its threshold is a decision rule, not a guarantee of factual accuracy. No benchmark results have been measured.
 
 ## Target architecture
 
@@ -42,9 +42,9 @@ Generated claims are buffered until verified; SSE can deliver progress events be
 - Claim verification: `MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli`
 - Infrastructure and observability: Docker Compose, structured JSON logging, OpenTelemetry, Prometheus, Pytest
 
-## Quickstart (Phase 1)
+## Start the databases
 
-Prerequisites: Git, Python 3.11 or 3.12 (CI targets), Docker Engine/Desktop with Compose v2, and enough RAM/disk for three database containers. GPU/model downloads are not required for Phase 1.
+Prerequisites: Git, Python 3.11 or 3.12 (CI targets), Docker Engine/Desktop with Compose v2, and enough RAM/disk for three database containers. Starting the databases and running the default tests do not require GPU/model downloads.
 
 ```bash
 git clone https://github.com/ohi07/ChampSearch.git
@@ -81,7 +81,64 @@ mypy
 pytest
 ```
 
-PowerShell activation: `.\.venv\Scripts\Activate.ps1`. The optional `ml` extra declares the future heavier dependencies: install `pip install -e '.[dev,ml]'` only when preparing the model phases. Select the appropriate PyTorch CPU/CUDA build for your hardware. Dependencies have compatibility ranges rather than a resolved lockfile; model package integration and GPU compatibility will be checked when implemented.
+PowerShell activation: `.\.venv\Scripts\Activate.ps1`.
+
+## Index one PDF
+
+With the virtual environment active, the database stack healthy and a local Ollama server
+running, start with a small, trusted PDF. The first run downloads substantial model weights.
+Choose a PyTorch build appropriate to the host. CPU mode is available but can be slow.
+If upgrading from Phase 1, set `VISUAL_MODEL=vidore/colpali-v1.3-merged` in your existing
+`.env` for the standalone model rather than the adapter.
+
+```bash
+python -m pip install -e ".[dev,ml]"
+ollama pull qwen2.5:7b
+champsearch-ingest "data/sample.pdf"
+```
+
+Supply your own PDF at that path. Alternatively, set `LLM_BASE_URL`, `LLM_API_KEY` and
+`LLM_MODEL` to a trusted OpenAI-compatible endpoint with JSON object support. **Document
+chunks are sent to that endpoint** for relationship extraction. The default is local.
+Do not commit private PDFs or credentials.
+
+| Stage | Output |
+|---|---|
+| Docling | Per-page Markdown, structured table data and rendered PNGs; 50 MiB / 100 pages maximum |
+| PostgreSQL | SHA-256 document → one-based page parents → child chunks up to 1,600 characters |
+| Qdrant text | BGE-M3 dense vectors (1,024 dimensions) and FastEmbed BM25 with collection IDF |
+| Qdrant visual | ColPali page multivectors (128 dimensions per vector), MaxSim, no HNSW |
+| Neo4j | Case-folded Entity keys and directed FACT edges with predicate, document, page and chunk IDs |
+
+Tables remain intact in page metadata even when their Markdown spans chunks. Image-only
+pages still receive visual vectors. Entities must occur in the chunk; predicates are
+model-generated, not verified facts. This is not yet a question-answering system.
+
+### Verify and retry
+
+Look for a JSON `document_ready` event. Run the same command again: `already_indexed`
+means identical PDF bytes were parsed but the index writes were skipped. To inspect status:
+
+```bash
+docker compose exec postgres psql -U champsearch -d champsearch -c "SELECT id, status FROM documents;"
+```
+
+Substitute your configured database and user if changed. Schema creation is automatic on
+first run. Initialize once before running multiple workers. PostgreSQL serializes writes
+for each document using a row lock held during indexing. External stores do not share a
+transaction: on failure, partial vectors or graph edges may exist and the document stays
+`pending`. Fix the failed dependency and rerun the same PDF. Stable IDs overwrite partial
+points and each graph write replaces that chunk's facts. Future readers must filter by
+`ready`. A completed document is not automatically reindexed after changing model settings.
+Use a fresh, separate database and collections for incompatible models.
+
+### Test scope
+
+`pytest` uses SQLite, in-memory Qdrant and test doubles for models and Neo4j. Set
+`CHAMP_TEST_DB` to a **disposable** `postgresql+asyncpg://...` database and run `pytest`
+to exercise PostgreSQL persistence and concurrent ingestion. Tests create tables and
+leave generated test rows there. They do not validate the real neural weights, Docker
+stack or live Neo4j. Dependency ranges are not a deployment lockfile.
 
 ## Benchmark ablations (planned)
 
@@ -95,10 +152,13 @@ PowerShell activation: `.\.venv\Scripts\Activate.ps1`. The optional `ml` extra d
 
 | Phase | Scope | Status |
 |---|---|---|
-| 1 | Package skeleton, dependency declaration, Compose, checks | Scaffold |
-| 2 | Docling ingestion, metadata and tri-modal indexing | Planned |
+| 1 | Package skeleton, dependency declaration, Compose, checks | Implemented |
+| 2 | Docling ingestion, metadata and tri-modal indexing | Implemented |
 | 3 | Parallel retrieval, weighted RRF, cross-encoder | Planned |
 | 4 | LangGraph agent, claim verification, bounded retries | Planned |
 | 5 | FastAPI SSE, API container, evaluation harness | Planned |
 
-No API server, model code, database schemas, JSON logging setup, or benchmark runner exists yet. Each later module will use type hints, async I/O where appropriate, structured logging and isolated tests with mocked external services.
+## License
+
+Copyright 2026 Abdur Rahman Ohi. ChampSearch code is distributed under the
+[Apache License 2.0](LICENSE). Third-party software, models and datasets retain their own terms.

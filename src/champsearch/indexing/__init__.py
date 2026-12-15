@@ -1,1 +1,1 @@
-"""indexing components (implementation planned in later phases)."""
+"""Text, visual and graph indexing."""

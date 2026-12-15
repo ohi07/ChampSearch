@@ -1,1 +1,1 @@
-"""ingestion components (implementation planned in later phases)."""
+"""PDF parsing and persistent document/page/chunk hierarchy."""
