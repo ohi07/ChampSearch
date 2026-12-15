@@ -1,0 +1,83 @@
+[build-system]
+requires = ["setuptools>=75", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "champsearch"
+version = "0.1.0"
+description = "Multimodal hybrid search and claim verification engine"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{name = "Abdur Rahman Ohi"}]
+dependencies = [
+    "fastapi>=0.115,<1",
+    "uvicorn[standard]>=0.32,<1",
+    "pydantic>=2.10,<3",
+    "pydantic-settings>=2.7,<3",
+    "langgraph>=0.3,<2",
+    "sqlalchemy[asyncio]>=2.0,<3",
+    "asyncpg>=0.30,<1",
+    "qdrant-client>=1.13,<2",
+    "neo4j>=5.26,<7",
+    "httpx>=0.28,<1",
+    "openai>=1.60,<3",
+    "sse-starlette>=2.2,<4",
+    "python-multipart>=0.0.20,<1",
+    "structlog>=24.4,<27",
+    "opentelemetry-api>=1.29,<2",
+    "opentelemetry-sdk>=1.29,<2",
+    "prometheus-client>=0.21,<1",
+]
+
+[project.optional-dependencies]
+ml = [
+    "docling>=2.31,<3",
+    "pypdfium2>=4.30,<6",
+    "torch>=2.5,<3",
+    "transformers>=4.48,<5",
+    "sentence-transformers>=3.4,<6",
+    "FlagEmbedding>=1.3,<2",
+    "colpali-engine>=0.3,<1",
+    "pillow>=11,<13",
+    "numpy>=1.26,<3",
+    "rank-bm25>=0.2.2,<1",
+]
+dev = [
+    "pytest>=8.3,<10",
+    "pytest-asyncio>=0.25,<2",
+    "pytest-cov>=6,<8",
+    "ruff>=0.9,<1",
+    "mypy>=1.14,<2",
+    "PyYAML>=6,<7",
+    "types-PyYAML>=6,<7",
+]
+
+[project.urls]
+Repository = "https://github.com/ohi07/ChampSearch"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC", "RUF"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_unreachable = true
+packages = ["champsearch"]
+mypy_path = "src"
+
+[tool.pytest.ini_options]
+minversion = "8.3"
+testpaths = ["tests"]
+pythonpath = ["src"]
+asyncio_mode = "strict"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-ra --strict-markers --strict-config"
+markers = ["integration: requires external services or model downloads"]
