@@ -1,1 +1,1 @@
-"""agents components (implementation planned in later phases)."""
+"""Bounded retrieval and answer generation."""

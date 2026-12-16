@@ -1,1 +1,1 @@
-"""verification components (implementation planned in later phases)."""
+"""Claim verification against retrieved source chunks."""

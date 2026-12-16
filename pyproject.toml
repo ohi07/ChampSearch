@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "champsearch"
-version = "0.3.0"
+version = "0.4.0"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 description = "Multimodal hybrid search and claim verification engine"
@@ -59,6 +59,7 @@ dev = [
 [project.scripts]
 champsearch-ingest = "champsearch.ingest:main"
 champsearch-search = "champsearch.retrieval.cli:main"
+champsearch-ask = "champsearch.agents.cli:main"
 
 [project.urls]
 Repository = "https://github.com/ohi07/ChampSearch"
@@ -91,5 +92,5 @@ addopts = "-ra --strict-markers --strict-config"
 markers = ["integration: requires external services or model downloads"]
 
 [[tool.mypy.overrides]]
-module = ["docling.*", "docling_core.*", "colpali_engine.*", "torch", "sentence_transformers", "fastembed", "PIL.*"]
+module = ["docling.*", "docling_core.*", "colpali_engine.*", "torch", "transformers", "sentence_transformers", "fastembed", "PIL.*"]
 ignore_missing_imports = true

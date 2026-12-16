@@ -5,7 +5,8 @@ import asyncio
 import json
 import logging
 import sys
-from contextlib import AsyncExitStack
+from collections.abc import AsyncIterator
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import asdict
 
 import structlog
@@ -46,7 +47,9 @@ class SearchSettings(Settings):
         )
 
 
-async def run(query: str, cfg: SearchSettings) -> Response:
+@asynccontextmanager
+async def open_retriever(cfg: SearchSettings) -> AsyncIterator[Retriever]:
+    """Share connections and lazy model instances across searches and retries."""
     options = cfg.options()
     async with AsyncExitStack() as stack:
         engine = create_async_engine(cfg.database_url())
@@ -75,7 +78,12 @@ async def run(query: str, cfg: SearchSettings) -> Response:
             "visual": vectors.visual,
             "graph": graph.search,
         }
-        return await Retriever(Store(engine), sources, models.score, options).search(query)
+        yield Retriever(Store(engine), sources, models.score, options)
+
+
+async def run(query: str, cfg: SearchSettings) -> Response:
+    async with open_retriever(cfg) as retriever:
+        return await retriever.search(query)
 
 
 def main() -> None:

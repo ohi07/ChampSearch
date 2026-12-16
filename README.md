@@ -4,7 +4,7 @@
 
 ChampSearch is an Apache-2.0 open-source research project by Abdur Rahman Ohi (`@ohi07`). It aims to improve retrieval from complex documents containing tables, charts and cross-document dependencies through layout-aware parsing, tri-modal retrieval, knowledge-graph traversal, and Natural Language Inference (NLI) entailment scoring.
 
-> **v0.3.0 — Phase 3.** Ingest a PDF and search for ranked source chunks from the command line. Answer generation, verification, the API and evaluations are still planned. NLI is probabilistic; its threshold is a decision rule, not a guarantee of factual accuracy. No benchmark results have been measured.
+> **v0.4.0 — Phase 4.** Ingest PDFs, search indexed evidence and ask questions with sentence-level citation checks from the command line. The streaming API and evaluation harness are planned for Phase 5. NLI is probabilistic; its threshold is a decision rule, not a guarantee of factual accuracy. No benchmark results have been measured.
 
 ## Target architecture
 
@@ -25,13 +25,13 @@ User Query
                                                               │
                                                               ▼
                                                [DeBERTa-v3 NLI Verifier]
-                                                 ├── Pass (≥ 0.75) ──► Verified SSE Response
+                                                 ├── Pass (≥ 0.75) ──► Cited answer (SSE planned)
                                                  └── Fail (< 0.75) ──► Query Rewrite (max 2 retries)
                                                                              │
                                                                              └── Retry or abstain
 ```
 
-Generated claims are buffered until verified; SSE can deliver progress events before answer text. After exhausted retries, the system should explicitly abstain or label unsupported claims rather than stream them as verified. BGE-M3 will provide dense vectors; BM25 supplies a separate sparse lexical signal (BGE-M3 learned sparse weights are not BM25). Visual candidates and graph evidence must resolve to source pages before fusion.
+The agent withholds the full answer until every claim passes. It abstains after exhausting retries. BGE-M3 provides dense vectors; BM25 supplies a separate sparse lexical signal (BGE-M3 learned sparse weights are not BM25). Visual candidates and graph evidence must resolve to source pages before fusion.
 
 ## Target technology stack
 
@@ -112,7 +112,7 @@ Do not commit private PDFs or credentials.
 
 Tables remain intact in page metadata even when their Markdown spans chunks. Image-only
 pages still receive visual vectors. Entities must occur in the chunk; predicates are
-model-generated, not verified facts. This is not yet a question-answering system.
+model-generated, not verified facts. Only retrieved text chunks can support answer claims.
 
 ### Verify and retry
 
@@ -178,12 +178,56 @@ Defaults: `RRF_K=60`, `RETRIEVAL_TOP_K=25` (max 100), `CONTEXT_TOP_K=5` (no high
 than the candidate count), `RETRIEVAL_TIMEOUT=120` seconds per source. Raise the timeout
 for slow first-run downloads. All settings in the Phase 2 template remain valid.
 
+## Ask a question with citations
+
+Use the same indexed documents, database credentials and JSON-capable LLM as ingestion.
+After upgrading, reinstall the editable package so the new command is available.
+Existing compatible Phase 2/3 indexes do not need rebuilding.
+
+```bash
+python -m pip install -e ".[dev,ml]"
+champsearch-ask "Which region had the largest revenue increase?"
+```
+
+The CLI prints one JSON object to stdout. Logs go to stderr. A successful result has
+`status: verified`, a plain-text `answer` with `[doc_id:page]` citations, and `claims`
+with sentence text, filename, page, document ID, exact chunk ID and entailment score.
+`attempts` counts retrieval rounds, and `unavailable` lists any degraded search branches.
+An `abstained` result contains no rejected claims. Transport, model execution or invalid
+score errors exit nonzero rather than returning an unverified answer.
+
+**Data handling:** The configured LLM receives the question, search terms and selected
+passages. Keep the endpoint local for private documents. The NLI model runs locally and
+downloads weights on first use. Reusing the search models, NLI model and a local LLM on
+the same GPU requires enough combined memory. Set `MODEL_DEVICE=cpu` to offload the
+Python models; Ollama or vLLM device selection is separate.
+
+### Verification policy
+
+1. LangGraph asks for one to three search queries. A malformed plan falls back to the
+   original question. Subqueries run serially, each using the parallel Phase 3 retriever.
+   Merge by alternating ranks and deduplicating chunks up to `CONTEXT_TOP_K` (default 5).
+2. The generator answers the original question with up to ten short English sentences.
+   Each must point to exactly one numbered excerpt. The program renders the citation
+   from stored metadata, never from a model-supplied document ID. This distinguishes
+   chunks on the same page. Image-only references are not text evidence.
+3. The DeBERTa classifier scores each selected chunk as premise and sentence as hypothesis.
+   Every score must reach `NLI_THRESHOLD` (default 0.75). Overlong pairs fail rather than
+   being silently truncated. This conservative format may reject valid abbreviations,
+   long passages, or facts requiring multiple excerpts. Passing NLI does not prove truth,
+   completeness, or that the source document itself is reliable.
+4. Missing evidence, malformed answers, invalid source pointers or low scores discard
+   the entire draft. Rewrite and retrieve fresh evidence up to `MAX_QUERY_RETRIES`
+   (0–2, default 2). After three total attempts at most, return an abstention.
+
 ### Test scope
 
 `pytest` uses SQLite, in-memory Qdrant and test doubles for models and Neo4j. Set
 `CHAMP_TEST_DB` to a **disposable** `postgresql+asyncpg://...` database and run `pytest`
 to exercise PostgreSQL persistence and concurrent ingestion. Tests create tables and
-leave generated test rows there. They do not validate the real neural weights, Docker
+leave generated test rows there. The agent integration test uses LangGraph, the OpenAI SDK
+with a simulated HTTP transport, and a fake entailment scorer to exercise rejection,
+rewriting and a successful citation. Tests do not validate real neural weights, the Docker
 stack or live Neo4j. Dependency ranges are not a deployment lockfile.
 
 ## Benchmark ablations (planned)
@@ -201,7 +245,7 @@ stack or live Neo4j. Dependency ranges are not a deployment lockfile.
 | 1 | Package skeleton, dependency declaration, Compose, checks | Implemented |
 | 2 | Docling ingestion, metadata and tri-modal indexing | Implemented |
 | 3 | Parallel retrieval, weighted RRF, cross-encoder | Implemented |
-| 4 | LangGraph agent, claim verification, bounded retries | Planned |
+| 4 | LangGraph agent, claim verification, bounded retries | Implemented |
 | 5 | FastAPI SSE, API container, evaluation harness | Planned |
 
 ## License
