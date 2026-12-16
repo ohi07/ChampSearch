@@ -4,7 +4,7 @@
 
 ChampSearch is an Apache-2.0 open-source research project by Abdur Rahman Ohi (`@ohi07`). It aims to improve retrieval from complex documents containing tables, charts and cross-document dependencies through layout-aware parsing, tri-modal retrieval, knowledge-graph traversal, and Natural Language Inference (NLI) entailment scoring.
 
-> **v0.2.0 — Phase 2.** The CLI ingests and indexes a local PDF. Retrieval, answer generation, verification, API and evaluation are still planned. NLI is probabilistic; its threshold is a decision rule, not a guarantee of factual accuracy. No benchmark results have been measured.
+> **v0.3.0 — Phase 3.** Ingest a PDF and search for ranked source chunks from the command line. Answer generation, verification, the API and evaluations are still planned. NLI is probabilistic; its threshold is a decision rule, not a guarantee of factual accuracy. No benchmark results have been measured.
 
 ## Target architecture
 
@@ -128,9 +128,55 @@ first run. Initialize once before running multiple workers. PostgreSQL serialize
 for each document using a row lock held during indexing. External stores do not share a
 transaction: on failure, partial vectors or graph edges may exist and the document stays
 `pending`. Fix the failed dependency and rerun the same PDF. Stable IDs overwrite partial
-points and each graph write replaces that chunk's facts. Future readers must filter by
+points and each graph write replaces that chunk's facts. Search includes only documents marked
 `ready`. A completed document is not automatically reindexed after changing model settings.
 Use a fresh, separate database and collections for incompatible models.
+
+## Search indexed PDFs
+
+After indexing at least one PDF, use the same database settings, collections and embedding
+models. If upgrading from v0.2.0, reinstall the editable package for the new CLI. There
+is no schema change and no reindex is needed for compatible Phase 2 indexes.
+
+```bash
+python -m pip install -e ".[dev,ml]"
+champsearch-search "Which region had the largest revenue increase?"
+```
+
+Search returns **evidence, not a generated answer**. JSON on stdout contains:
+
+- `results`: up to five text chunks. Each includes source filename, document ID, one-based
+  page, page ID, chunk ID, per-source ranks, fusion and reranking scores, and any graph
+  evidence path. Scores measure ranking, not truth or calibrated confidence.
+- `image_only`: separate page references (up to the context limit) for visual matches
+  with no text chunk. The text reranker cannot interpret their images.
+- `unavailable`: enabled branches that failed or timed out. If all fail, the command exits
+  nonzero. Database or reranker failures also fail the search. Logs go to stderr.
+
+The first query can download model weights. No generative LLM is called during search.
+The CLI reloads models on each invocation; reuse a Retriever in long-lived Python code.
+A timeout cancels the branch wait, not a running native model call in a worker thread.
+
+### How ranking works
+
+1. Run BGE-M3 dense, BM25 sparse, ColPali MaxSim and Neo4j searches concurrently.
+   Neo4j matches case-folded query phrases of one to five tokens (first 64 tokens,
+   at most 12 matched seeds) and follows FACT edges one or two hops in either direction.
+   Exact phrase matching can miss aliases. Paths retain the original fact direction.
+2. Resolve hit IDs against PostgreSQL. Discard unknown and pending chunks, including
+   paths with missing or pending intermediate evidence. Give each visual page one
+   vote for its highest-ranked child; without a text or graph match, use word overlap
+   with the query and then document order.
+3. Sum `weight / (RRF_K + rank)` over enabled lists, starting at rank 1 and ignoring
+   duplicate votes within a list. Break ties by chunk ID. Rerank up to 25 chunks with
+   `BAAI/bge-reranker-v2-m3` (512-token pair limit), preserving fusion order on ties.
+   Long passages can be truncated for scoring; the returned source text is unchanged.
+
+Set `RRF_DENSE_WEIGHT`, `RRF_BM25_WEIGHT`, `RRF_VISUAL_WEIGHT` and `RRF_GRAPH_WEIGHT`
+in `.env` (default 1 each; zero disables a branch). Keep at least one branch enabled.
+Defaults: `RRF_K=60`, `RETRIEVAL_TOP_K=25` (max 100), `CONTEXT_TOP_K=5` (no higher
+than the candidate count), `RETRIEVAL_TIMEOUT=120` seconds per source. Raise the timeout
+for slow first-run downloads. All settings in the Phase 2 template remain valid.
 
 ### Test scope
 
@@ -154,7 +200,7 @@ stack or live Neo4j. Dependency ranges are not a deployment lockfile.
 |---|---|---|
 | 1 | Package skeleton, dependency declaration, Compose, checks | Implemented |
 | 2 | Docling ingestion, metadata and tri-modal indexing | Implemented |
-| 3 | Parallel retrieval, weighted RRF, cross-encoder | Planned |
+| 3 | Parallel retrieval, weighted RRF, cross-encoder | Implemented |
 | 4 | LangGraph agent, claim verification, bounded retries | Planned |
 | 5 | FastAPI SSE, API container, evaluation harness | Planned |
 

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "champsearch"
-version = "0.2.0"
+version = "0.3.0"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 description = "Multimodal hybrid search and claim verification engine"
@@ -17,7 +17,7 @@ dependencies = [
     "pydantic>=2.10,<3",
     "pydantic-settings>=2.7,<3",
     "langgraph>=0.3,<2",
-    "sqlalchemy[asyncio]>=2.0,<3",
+    "sqlalchemy[asyncio]>=2.0.20,<3",
     "asyncpg>=0.30,<1",
     "qdrant-client>=1.13,<1.15",
     "neo4j>=5.26,<7",
@@ -58,6 +58,7 @@ dev = [
 
 [project.scripts]
 champsearch-ingest = "champsearch.ingest:main"
+champsearch-search = "champsearch.retrieval.cli:main"
 
 [project.urls]
 Repository = "https://github.com/ohi07/ChampSearch"
