@@ -21,4 +21,4 @@ jobs:
       - run: ruff format --check .
       - run: mypy
       - run: pytest
-      - run: docker compose --env-file .env.example config --quiet
+      - run: docker compose --env-file .env.example --profile api config --quiet

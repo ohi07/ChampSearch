@@ -7,7 +7,7 @@ from typing import Literal, Protocol, TypedDict
 import structlog
 from langgraph.graph import END, START, StateGraph
 
-from champsearch.retrieval.pipeline import Chunk, Response
+from champsearch.retrieval.pipeline import Chunk, Response, Result
 from champsearch.verification.nli_verifier import NLIVerifier, VerifiedClaim
 
 log = structlog.get_logger()
@@ -21,7 +21,7 @@ class LanguageModel(Protocol):
 class State(TypedDict, total=False):
     question: str
     queries: list[str]
-    chunks: list[Chunk]
+    evidence: list[Result]
     draft: str
     claims: tuple[VerifiedClaim, ...]
     retries: int
@@ -74,7 +74,7 @@ class Agent:
             "queries": queries,
             "retries": state.get("retries", -1) + 1,
             "draft": "",
-            "chunks": [],
+            "evidence": [],
             "claims": (),
         }
 
@@ -85,29 +85,33 @@ class Agent:
         for response in responses:
             unavailable.update(response.unavailable)
         # Interleave by rank so one subquestion cannot monopolize the budget.
-        chunks: dict[str, Chunk] = {}
+        selected: dict[str, Result] = {}
         for rank in range(max((len(r.results) for r in responses), default=0)):
             for response in responses:
                 if rank < len(response.results):
-                    chunk = response.results[rank].chunk
-                    chunks.setdefault(chunk.chunk_id, chunk)
+                    result = response.results[rank]
+                    selected.setdefault(result.chunk.chunk_id, result)
         return {
-            "chunks": list(chunks.values())[: self.context_limit],
+            "evidence": list(selected.values())[: self.context_limit],
             "unavailable": sorted(unavailable),
         }
 
     async def _generate(self, state: State) -> State:
-        if not state["chunks"]:
+        if not state["evidence"]:
             return {"draft": ""}
-        return {"draft": await self.model.generate(state["question"], state["chunks"])}
+        return {
+            "draft": await self.model.generate(
+                state["question"], [r.chunk for r in state["evidence"]]
+            )
+        }
 
     async def _verify(self, state: State) -> State:
-        claims = await self.verifier.verify(state["draft"], state["chunks"])
+        claims = await self.verifier.verify(state["draft"], [r.chunk for r in state["evidence"]])
         await log.ainfo(
             "verification",
             attempt=state["retries"] + 1,
             passed=bool(claims),
-            evidence_count=len(state["chunks"]),
+            evidence_count=len(state["evidence"]),
         )
         return {"draft": "", "claims": claims}
 
@@ -115,6 +119,11 @@ class Agent:
         return "stop" if state["claims"] or state["retries"] >= self.max_retries else "retry"
 
     async def ask(self, question: str) -> Answer:
+        answer, _ = await self.ask_with_evidence(question)
+        return answer
+
+    async def ask_with_evidence(self, question: str) -> tuple[Answer, list[Result]]:
+        """Internal evidence for evaluation and path lookup; never return raw drafts."""
         if not question.strip():
             raise ValueError("Empty question")
         state = await self._workflow.ainvoke({"question": question.strip()})
@@ -126,4 +135,4 @@ class Agent:
             claims,
             state["retries"] + 1,
             state["unavailable"],
-        )
+        ), state["evidence"]

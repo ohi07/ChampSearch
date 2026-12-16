@@ -4,7 +4,7 @@
 
 ChampSearch is an Apache-2.0 open-source research project by Abdur Rahman Ohi (`@ohi07`). It aims to improve retrieval from complex documents containing tables, charts and cross-document dependencies through layout-aware parsing, tri-modal retrieval, knowledge-graph traversal, and Natural Language Inference (NLI) entailment scoring.
 
-> **v0.4.0 — Phase 4.** Ingest PDFs, search indexed evidence and ask questions with sentence-level citation checks from the command line. The streaming API and evaluation harness are planned for Phase 5. NLI is probabilistic; its threshold is a decision rule, not a guarantee of factual accuracy. No benchmark results have been measured.
+> **v0.5.0 — Phase 5.** Use the CLI or [local FastAPI service](docker/README.md) to ingest PDFs and ask cited questions. A [three-way evaluation runner](evals/README.md) is included. NLI is probabilistic; its threshold is a decision rule, not a guarantee of factual accuracy. No benchmark results have been measured.
 
 ## Target architecture
 
@@ -25,7 +25,7 @@ User Query
                                                               │
                                                               ▼
                                                [DeBERTa-v3 NLI Verifier]
-                                                 ├── Pass (≥ 0.75) ──► Cited answer (SSE planned)
+                                                 ├── Pass (≥ 0.75) ──► Verified answer via SSE
                                                  └── Fail (< 0.75) ──► Query Rewrite (max 2 retries)
                                                                              │
                                                                              └── Retry or abstain
@@ -44,7 +44,7 @@ The agent withholds the full answer until every claim passes. It abstains after 
 
 ## Start the databases
 
-Prerequisites: Git, Python 3.11 or 3.12 (CI targets), Docker Engine/Desktop with Compose v2, and enough RAM/disk for three database containers. Starting the databases and running the default tests do not require GPU/model downloads.
+Prerequisites: Git, Python 3.11 or 3.12 (CI targets), Docker Engine/Desktop with Compose v2.24+, and enough RAM/disk for three database containers. Starting the databases and running the default tests do not require GPU/model downloads.
 
 ```bash
 git clone https://github.com/ohi07/ChampSearch.git
@@ -220,6 +220,37 @@ Python models; Ollama or vLLM device selection is separate.
    the entire draft. Rewrite and retrieve fresh evidence up to `MAX_QUERY_RETRIES`
    (0–2, default 2). After three total attempts at most, return an abstention.
 
+## FastAPI and verified streaming
+
+For Docker setup and host-side alternatives, see [deployment instructions](docker/README.md).
+Set a private `CHAMPSEARCH_API_KEY` of at least 32 printable ASCII characters in `.env`.
+The API is opt-in: `docker compose --profile api up -d --build --wait`. On Windows with
+the Python environment and databases running, you can instead start
+`uvicorn champsearch.api.app:app --host 127.0.0.1 --port 8000 --workers 1`.
+
+| Endpoint | Behavior |
+|---|---|
+| GET `/health` | Public storage check; 503 if a database is unavailable |
+| POST `/ingest` | Multipart `file` field, PDF up to 50 MiB, returns HTTP 202 and a job ID |
+| GET `/ingest/{job_id}` | Returns queued, running, ready (with document ID), or failed |
+| POST `/query/stream` | JSON body with a `query` string; returns server-sent events |
+
+Use the same key in the `X-API-Key` header for all endpoints except health. Open
+[interactive docs](http://127.0.0.1:8000/docs) for upload and status. For streaming
+in PowerShell, set the key for the current shell and run:
+
+```powershell
+$key = Read-Host "ChampSearch API key" -MaskInput
+curl.exe -N -H "X-API-Key: $key" -H "Content-Type: application/json" --data-raw '{"query":"Which region grew fastest?"}' http://127.0.0.1:8000/query/stream
+```
+
+The stream sends `progress` while working. Only a fully verified draft produces
+`citation`, `nli`, `graph_path` and `token` events. Concatenate each token's `text`
+without adding spaces. These are buffered text pieces, not raw model decoding.
+An `abstained` event replaces unsupported answers. A successful stream ends in
+`done`; treat `error` or a missing `done` as an incomplete request. Graph edges
+are retrieval metadata, not additional verified claims.
+
 ### Test scope
 
 `pytest` uses SQLite, in-memory Qdrant and test doubles for models and Neo4j. Set
@@ -230,13 +261,12 @@ with a simulated HTTP transport, and a fake entailment scorer to exercise reject
 rewriting and a successful citation. Tests do not validate real neural weights, the Docker
 stack or live Neo4j. Dependency ranges are not a deployment lockfile.
 
-## Benchmark ablations (planned)
+## Benchmark ablations
 
-| Pipeline Mode | Recall@5 | MRR | Citation Precision | Faithfulness |
-| :--- | :---: | :---: | :---: | :---: |
-| Naive Dense RAG | — | — | — | — |
-| Hybrid (Dense + BM25) + Reranker | — | — | — | — |
-| **ChampSearch (Full Tri-Modal + NLI)** | — | — | — | — |
+[Run the benchmark](evals/README.md) to compare dense-only, hybrid + reranker and
+full ChampSearch on a golden JSONL dataset. The Markdown report includes Recall@5,
+MRR@5, citation precision, NLI-based faithfulness and coverage. No model performance
+numbers are published until a live run is available.
 
 ## Development roadmap
 
@@ -246,7 +276,7 @@ stack or live Neo4j. Dependency ranges are not a deployment lockfile.
 | 2 | Docling ingestion, metadata and tri-modal indexing | Implemented |
 | 3 | Parallel retrieval, weighted RRF, cross-encoder | Implemented |
 | 4 | LangGraph agent, claim verification, bounded retries | Implemented |
-| 5 | FastAPI SSE, API container, evaluation harness | Planned |
+| 5 | FastAPI SSE, API container, evaluation harness | Implemented |
 
 ## License
 

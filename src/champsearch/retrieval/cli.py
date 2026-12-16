@@ -7,10 +7,10 @@ import logging
 import sys
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 
 import structlog
-from neo4j import AsyncGraphDatabase
+from neo4j import AsyncDriver, AsyncGraphDatabase
 from qdrant_client import AsyncQdrantClient
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -47,10 +47,32 @@ class SearchSettings(Settings):
         )
 
 
+@dataclass
+class Resources:
+    store: Store
+    client: AsyncQdrantClient
+    driver: AsyncDriver
+    models: QueryModels
+    vectors: VectorSearch
+    graph: GraphSearch
+
+    def retriever(self, options: Options, *, rerank: bool = True) -> Retriever:
+        sources = {
+            "dense": self.vectors.dense,
+            "bm25": self.vectors.bm25,
+            "visual": self.vectors.visual,
+            "graph": self.graph.search,
+        }
+        # Stable equal scores retain the original fused order for the dense baseline.
+        return Retriever(self.store, sources, self.models.score if rerank else _keep_order, options)
+
+
+def _keep_order(query: str, texts: list[str]) -> list[float]:
+    return [0.0] * len(texts)
+
+
 @asynccontextmanager
-async def open_retriever(cfg: SearchSettings) -> AsyncIterator[Retriever]:
-    """Share connections and lazy model instances across searches and retries."""
-    options = cfg.options()
+async def open_resources(cfg: SearchSettings) -> AsyncIterator[Resources]:
     async with AsyncExitStack() as stack:
         engine = create_async_engine(cfg.database_url())
         stack.push_async_callback(engine.dispose)
@@ -72,13 +94,14 @@ async def open_retriever(cfg: SearchSettings) -> AsyncIterator[Retriever]:
             client, models, cfg.qdrant_text_collection, cfg.qdrant_visual_collection
         )
         graph = GraphSearch(driver, cfg.neo4j_database)
-        sources = {
-            "dense": vectors.dense,
-            "bm25": vectors.bm25,
-            "visual": vectors.visual,
-            "graph": graph.search,
-        }
-        yield Retriever(Store(engine), sources, models.score, options)
+        yield Resources(Store(engine), client, driver, models, vectors, graph)
+
+
+@asynccontextmanager
+async def open_retriever(cfg: SearchSettings) -> AsyncIterator[Retriever]:
+    """Share connections and lazy model instances across searches and retries."""
+    async with open_resources(cfg) as resources:
+        yield resources.retriever(cfg.options())
 
 
 async def run(query: str, cfg: SearchSettings) -> Response:

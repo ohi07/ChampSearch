@@ -1,1 +1,1 @@
-"""api components (implementation planned in later phases)."""
+"""HTTP ingestion and verified answer streaming."""

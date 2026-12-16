@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "champsearch"
-version = "0.4.0"
+version = "0.5.0"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 description = "Multimodal hybrid search and claim verification engine"
@@ -45,6 +45,7 @@ ml = [
     "sentencepiece>=0.2,<1",
 ]
 dev = [
+    "reportlab>=4,<5",
     "aiosqlite>=0.20,<1",
     "pillow>=11,<13",
     "pytest>=8.3,<10",

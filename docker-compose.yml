@@ -68,6 +68,47 @@ services:
       start_period: 60s
     networks: [backend]
 
+  champsearch-api:
+    profiles: [api]
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    restart: unless-stopped
+    init: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      neo4j:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      NEO4J_URI: bolt://neo4j:7687
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:?Set NEO4J_PASSWORD in .env}
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_API_KEY: ${QDRANT_API_KEY:?Set QDRANT_API_KEY in .env}
+      CHAMPSEARCH_API_KEY: "${CHAMPSEARCH_API_KEY:-}"
+      LLM_BASE_URL: "${DOCKER_LLM_BASE_URL:-http://host.docker.internal:11434/v1}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:${CHAMPSEARCH_API_PORT:-8000}:8000"
+    volumes:
+      - model_cache:/home/champsearch/.cache
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=7).close()"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    networks: [backend]
+
 networks:
   backend:
     driver: bridge
@@ -77,3 +118,4 @@ volumes:
   qdrant_data:
   neo4j_data:
   neo4j_logs:
+  model_cache:
