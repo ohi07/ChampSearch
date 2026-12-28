@@ -24,6 +24,7 @@ from champsearch import __version__
 from champsearch.ingestion.pdf import MAX_BYTES
 
 from .compression import Compression
+from .dashboard import router as dashboard
 from .library import Previews, router
 from .runtime import APISettings, Runtime, open_runtime
 
@@ -125,6 +126,7 @@ def create_app() -> FastAPI:
             raise HTTPException(401, "Invalid API key")
 
     app.add_middleware(Compression)
+    app.include_router(dashboard)
     app.include_router(router, dependencies=[Depends(auth)])
 
     async def process(job: str, path: Path, temp: TemporaryDirectory[str]) -> None:

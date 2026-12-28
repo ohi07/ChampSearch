@@ -96,3 +96,6 @@ markers = ["integration: requires external services or model downloads"]
 [[tool.mypy.overrides]]
 module = ["docling.*", "docling_core.*", "colpali_engine.*", "torch", "transformers", "sentence_transformers", "fastembed", "PIL.*", "brotli"]
 ignore_missing_imports = true
+
+[tool.setuptools.package-data]
+champsearch = ["web/*.html", "web/*.js", "web/*.css"]

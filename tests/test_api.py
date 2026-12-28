@@ -215,3 +215,15 @@ def test_library(service: tuple[TestClient, AsyncMock]) -> None:
                 assert image.size == (width, width // 2)
     finally:
         client.portal.call(engine.dispose)
+
+
+@pytest.mark.parametrize("path", ["/", "/assets/app.js", "/assets/style.css", "/assets/art.js"])
+def test_public_shell(service: tuple[TestClient, AsyncMock], path: str) -> None:
+    client, _ = service
+    response = client.get(path, headers={"Accept-Encoding": "br"})
+    assert response.status_code == 200
+    assert response.headers["content-encoding"] == "br"
+    assert KEY not in response.text
+    if path == "/":
+        assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
+        assert client.get("/assets/runtime.py").status_code == 404
