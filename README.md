@@ -228,14 +228,23 @@ The API is opt-in: `docker compose --profile api up -d --build --wait`. On Windo
 the Python environment and databases running, you can instead start
 `uvicorn champsearch.api.app:app --host 127.0.0.1 --port 8000 --workers 1`.
 
+Open [the dashboard](http://127.0.0.1:8000/) and select **Connect**. The key and
+question history stay in the tab, not local storage. The static shell is public.
+Browsing is off by default: set `CHAMPSEARCH_LIBRARY=true` only if every API key
+holder may view all indexed filenames and rendered pages. Restart the API after
+changing configuration. [Audit, Redis setup, and QA matrix](docs/performance-and-ux.md).
+
 | Endpoint | Behavior |
 |---|---|
 | GET `/health` | Public storage check; 503 if a database is unavailable |
+| GET `/session` | Validate the key and check browsing availability |
+| GET `/documents` | Ready files by name (`q`), `limit` 1–48, `after` cursor; requires browsing |
+| GET `/documents/{doc_id}/pages/{page}/preview` | WebP, `size=small\|medium\|large`; requires browsing |
 | POST `/ingest` | Multipart `file` field, PDF up to 50 MiB, returns HTTP 202 and a job ID |
 | GET `/ingest/{job_id}` | Returns queued, running, ready (with document ID), or failed |
 | POST `/query/stream` | JSON body with a `query` string; returns server-sent events |
 
-Use the same key in the `X-API-Key` header for all endpoints except health. Open
+Use the same key in the `X-API-Key` header for the listed endpoints except health. Open
 [interactive docs](http://127.0.0.1:8000/docs) for upload and status. For streaming
 in PowerShell, set the key for the current shell and run:
 

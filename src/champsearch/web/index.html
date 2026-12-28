@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ChampSearch · Document workspace</title>
+    <link rel="stylesheet" href="/assets/style.css" />
+    <script type="module" src="/assets/app.js"></script>
+  </head>
+  <body>
+    <canvas id="scene" aria-hidden="true"></canvas>
+    <header>
+      <a class="brand" href="#ask"><i aria-hidden="true"></i>ChampSearch</a>
+      <nav aria-label="Workspace">
+        <a href="#ask" aria-current="page"><i data-icon="ask"></i>Ask</a>
+        <a href="#library"><i data-icon="books"></i>Library</a>
+        <a href="#history"><i data-icon="clock"></i>History</a>
+      </nav>
+      <div class="actions">
+        <button id="connect" aria-label="Connect">
+          <i data-icon="key"></i><span>Connect</span>
+        </button>
+        <button class="primary" id="upload"><i data-icon="plus"></i>Upload<span>PDF</span></button>
+        <input type="file" id="file" accept="application/pdf,.pdf" hidden />
+      </div>
+    </header>
+    <main>
+      <section id="ask">
+        <h1>Ask your documents</h1>
+        <p>Get verified answers with page citations from your PDFs.</p>
+        <form id="composer">
+          <textarea
+            id="question"
+            autocomplete="off"
+            maxlength="4096"
+            required
+            rows="2"
+            placeholder="What would you like to know?"
+            aria-label="Ask a question"
+          ></textarea>
+          <div class="tools">
+            <button type="button" id="attach" aria-label="Upload a PDF" title="Upload a PDF">
+              <i data-icon="clip"></i>
+            </button>
+            <button type="button" id="sources" title="Browse your library">
+              <i data-icon="books"></i>All documents
+            </button>
+            <button class="primary" id="send" aria-label="Ask question">
+              <i data-icon="arrow"></i>
+            </button>
+            <button type="button" id="stop" hidden>Stop</button>
+          </div>
+        </form>
+        <div id="suggestions">
+          <button data-prompt="Summarize the key findings in my documents.">
+            <i data-icon="lines"></i>Summarize
+          </button>
+          <button data-prompt="Compare the conclusions across my documents.">
+            <i data-icon="compare"></i>Compare documents
+          </button>
+          <button data-prompt="Which key figures appear in the tables?">
+            <i data-icon="chart"></i>Find key figures
+          </button>
+        </div>
+        <article hidden id="answer" aria-live="polite"></article>
+      </section>
+      <section id="library" hidden>
+        <div class="title">
+          <h1>Library</h1>
+          <input
+            type="search"
+            id="filter"
+            autocomplete="off"
+            maxlength="160"
+            aria-label="Search by filename"
+            placeholder="Search by filename"
+            hidden
+          />
+        </div>
+        <div id="pending" hidden></div>
+        <div id="grid" aria-live="polite"></div>
+        <div id="pager" hidden>
+          <button id="prev">Previous</button><span></span><button id="next">Next</button>
+        </div>
+      </section>
+      <section id="history" hidden>
+        <div class="title">
+          <h1>History</h1>
+          <button id="clear">Clear history</button>
+        </div>
+        <div id="recent"></div>
+      </section>
+    </main>
+    <aside id="notice" role="status" hidden>
+      <span></span><button aria-label="Dismiss">×</button>
+    </aside>
+    <dialog id="login" aria-labelledby="loginTitle">
+      <form id="credentials">
+        <h2 id="loginTitle">Connect to ChampSearch</h2>
+        <p>Your API key stays in memory in this tab until you disconnect or reload.</p>
+        <label for="key">API key</label>
+        <input type="password" id="key" autocomplete="off" required />
+        <p id="authError" role="alert"></p>
+        <div class="actions">
+          <button type="button" id="cancel">Cancel</button><button class="primary">Connect</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="reader" aria-labelledby="filename">
+      <div class="title">
+        <h2 id="filename"></h2>
+        <button aria-label="Close preview" id="close">×</button>
+      </div>
+      <div id="paper"></div>
+      <div class="tools">
+        <button id="back">Previous</button><span id="number"></span
+        ><button id="forward">Next</button>
+      </div>
+    </dialog>
+  </body>
+</html>

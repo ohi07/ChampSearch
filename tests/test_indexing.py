@@ -41,20 +41,31 @@ async def test_graph_transaction_and_provenance() -> None:
     session = driver.session.return_value.__aenter__.return_value
     tx = AsyncMock()
     extractor = AsyncMock()
-    extractor.extract.return_value = [Triple(subject="Paris", predicate="is in", object="France")]
+    extractor.extract.side_effect = [
+        [Triple(subject="Paris", predicate="is in", object="France")],
+        [],
+    ]
     graph = GraphIndex(driver, "neo4j", extractor)
     await graph.initialize()
     assert driver.execute_query.await_count == 2
     await graph.write(
-        Parent(id="p", doc_id="d", number=4), [Child(id="c", text="Paris is in France")]
+        Parent(id="p", doc_id="d", number=4),
+        [Child(id="c", text="Paris is in France"), Child(id="b", text="none")],
     )
+    session.execute_write.assert_awaited_once()
     fn, params = session.execute_write.await_args.args
     await fn(tx, params)
     assert tx.run.await_count == 2
     query, data = tx.run.await_args.args
     assert "Paris" not in query
-    assert data["facts"][0]["s"] == "paris"
-    assert (data["doc"], data["page"], data["parent"], data["chunk"]) == ("d", 4, "p", "c")
+    assert data["rows"][1] == {"chunk": "b", "facts": []}
+    assert data["rows"][0]["facts"][0]["s"] == "paris"
+    assert (data["doc"], data["page"], data["parent"], data["rows"][0]["chunk"]) == (
+        "d",
+        4,
+        "p",
+        "c",
+    )
 
 
 def test_model_adapters() -> None:

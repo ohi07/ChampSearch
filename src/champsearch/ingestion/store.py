@@ -3,8 +3,9 @@
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
+from uuid import uuid4
 
-from sqlalchemy import JSON, ForeignKey, LargeBinary, UniqueConstraint, select
+from sqlalchemy import JSON, ForeignKey, LargeBinary, UniqueConstraint, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -14,6 +15,12 @@ from .pdf import Document, chunks, point_id
 
 class Base(DeclarativeBase):
     pass
+
+
+class CorpusRevision(Base):
+    __tablename__ = "corpus_revision"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    version: Mapped[str]
 
 
 class Source(Base):
@@ -51,6 +58,18 @@ class Store:
     async def initialize(self) -> None:
         async with self.engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+
+            await conn.execute(
+                insert(CorpusRevision)
+                .values(id=1, version=uuid4().hex)
+                .on_conflict_do_nothing(index_elements=[CorpusRevision.id])
+            )
+
+    async def revision(self) -> str:
+        async with self.sessions() as session:
+            return (
+                await session.scalars(select(CorpusRevision.version).where(CorpusRevision.id == 1))
+            ).one()
 
     async def save(self, doc: Document) -> None:
         """Commit complete hierarchy before starting any external writes."""
@@ -99,15 +118,28 @@ class Store:
                 return
             yield session
             source.status = "ready"
+            # Atomic invalidation for both CLI and API writers, including retries.
+            await session.execute(
+                update(CorpusRevision).where(CorpusRevision.id == 1).values(version=uuid4().hex)
+            )
 
     async def pages(
         self, doc_id: str, session: AsyncSession
     ) -> AsyncGenerator[tuple[Parent, list[Child]], None]:
+        # One bounded document (<=100 pages); never repeat a PNG per child.
+        rows = (
+            select(Child)
+            .join(Parent, Child.parent_id == Parent.id)
+            .where(Parent.doc_id == doc_id)
+            .order_by(Child.parent_id, Child.ordinal)
+        )
+        groups: dict[str, list[Child]] = {}
+        for child in await session.scalars(rows):
+            groups.setdefault(child.parent_id, []).append(child)
         stmt = select(Parent).where(Parent.doc_id == doc_id).order_by(Parent.number)
         parents = await session.stream_scalars(stmt.execution_options(yield_per=1))
         try:
             async for parent in parents:
-                rows = select(Child).where(Child.parent_id == parent.id).order_by(Child.ordinal)
-                yield parent, list(await session.scalars(rows))
+                yield parent, groups.pop(parent.id, [])
         finally:
             await parents.close()

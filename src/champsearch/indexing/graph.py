@@ -57,17 +57,20 @@ class LLMExtractor:
 
 
 async def _replace(tx: AsyncManagedTransaction, params: dict[str, object]) -> None:
-    # Replace only this chunk's evidence, even when a retry produces zero triples.
-    result = await tx.run("MATCH ()-[r:FACT {chunk_id: $chunk}]->() DELETE r", params)
+    # Replace evidence for this page's chunks, even when a retry produces zero triples.
+    result = await tx.run(
+        "UNWIND $rows AS row MATCH ()-[r:FACT {chunk_id: row.chunk}]->() DELETE r", params
+    )
     await result.consume()
     result = await tx.run(
         """
-        UNWIND $facts AS fact
+        UNWIND $rows AS row
+        UNWIND row.facts AS fact
         MERGE (s:Entity {key: fact.s})
         ON CREATE SET s.name = fact.subject
         MERGE (o:Entity {key: fact.o})
         ON CREATE SET o.name = fact.object
-        MERGE (s)-[r:FACT {chunk_id: $chunk, predicate: fact.predicate}]->(o)
+        MERGE (s)-[r:FACT {chunk_id: row.chunk, predicate: fact.predicate}]->(o)
         SET r.doc_id = $doc, r.page = $page, r.page_id = $parent
         """,
         params,
@@ -92,20 +95,18 @@ class GraphIndex:
         )
 
     async def write(self, page: Parent, rows: list[Child]) -> None:
+        if not rows:
+            return
+        batch = []
+        for row in rows:
+            triples = await self.extractor.extract(row.text)
+            facts = [
+                {**t.model_dump(), "s": t.subject.casefold(), "o": t.object.casefold()}
+                for t in triples
+            ]
+            batch.append({"chunk": row.id, "facts": facts})
         async with self.driver.session(database=self.database) as session:
-            for row in rows:
-                triples = await self.extractor.extract(row.text)
-                facts = [
-                    {**t.model_dump(), "s": t.subject.casefold(), "o": t.object.casefold()}
-                    for t in triples
-                ]
-                await session.execute_write(
-                    _replace,
-                    {
-                        "chunk": row.id,
-                        "doc": page.doc_id,
-                        "page": page.number,
-                        "parent": page.id,
-                        "facts": facts,
-                    },
-                )
+            await session.execute_write(
+                _replace,
+                {"doc": page.doc_id, "page": page.number, "parent": page.id, "rows": batch},
+            )
