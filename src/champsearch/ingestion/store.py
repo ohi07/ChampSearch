@@ -103,11 +103,20 @@ class Store:
     async def pages(
         self, doc_id: str, session: AsyncSession
     ) -> AsyncGenerator[tuple[Parent, list[Child]], None]:
+        # One bounded document (<=100 pages); never repeat a PNG per child.
+        rows = (
+            select(Child)
+            .join(Parent, Child.parent_id == Parent.id)
+            .where(Parent.doc_id == doc_id)
+            .order_by(Child.parent_id, Child.ordinal)
+        )
+        groups: dict[str, list[Child]] = {}
+        for child in await session.scalars(rows):
+            groups.setdefault(child.parent_id, []).append(child)
         stmt = select(Parent).where(Parent.doc_id == doc_id).order_by(Parent.number)
         parents = await session.stream_scalars(stmt.execution_options(yield_per=1))
         try:
             async for parent in parents:
-                rows = select(Child).where(Child.parent_id == parent.id).order_by(Child.ordinal)
-                yield parent, list(await session.scalars(rows))
+                yield parent, groups.pop(parent.id, [])
         finally:
             await parents.close()

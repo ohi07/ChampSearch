@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import pytest
 from qdrant_client import AsyncQdrantClient
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from champsearch.indexing.models import TextVector
@@ -51,7 +51,15 @@ async def test_partial_failure_retry_and_duplicate() -> None:
         assert graph.write.await_count == 3
         async with db.sessions() as session:
             assert await session.scalar(status) == "ready"
+            queries: list[str] = []
+            event.listen(
+                engine.sync_engine,
+                "before_cursor_execute",
+                lambda conn, cursor, sql, *rest: queries.append(sql),
+            )
             pages = [pair async for pair in db.pages(doc.id, session)]
+        assert len(queries) == 2 and "png" not in queries[0]
+        assert [row.ordinal for row in pages[0][1]] == [0, 1]
         assert [len(rows) for _, rows in pages] == [2, 0]
         assert pages[0][0].tables == [{"rows": 1}]
         assert pages[1][0].png == b"image-only"
