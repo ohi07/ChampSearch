@@ -12,6 +12,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 authors = [{name = "Abdur Rahman Ohi"}]
 dependencies = [
+    "redis>=5.1,<9",
     "fastapi>=0.115,<1",
     "uvicorn[standard]>=0.32,<1",
     "pydantic>=2.10,<3",

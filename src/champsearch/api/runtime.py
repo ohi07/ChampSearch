@@ -2,12 +2,13 @@
 
 import asyncio
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 from openai import AsyncOpenAI
 from pydantic import SecretStr, field_validator
+from redis.asyncio import Redis
 from sqlalchemy import text
 
 from champsearch.agents.cli import AgentSettings
@@ -20,8 +21,11 @@ from champsearch.ingestion.pdf import parse_pdf
 from champsearch.retrieval.cli import Resources, open_resources
 from champsearch.verification.nli_verifier import DebertaScorer, NLIVerifier
 
+from .cache import RetrievalCache
+
 
 class APISettings(AgentSettings):
+    redis_url: SecretStr | None = None
     champsearch_api_key: SecretStr
 
     @field_validator("champsearch_api_key")
@@ -62,6 +66,7 @@ class Runtime:
 async def open_runtime(cfg: APISettings) -> AsyncIterator[Runtime]:
     async with (
         open_resources(cfg) as res,
+        AsyncExitStack() as stack,
         AsyncOpenAI(
             base_url=cfg.llm_base_url,
             api_key=cfg.llm_api_key.get_secret_value(),
@@ -77,9 +82,25 @@ async def open_runtime(cfg: APISettings) -> AsyncIterator[Runtime]:
         await vectors.initialize()
         await graph.initialize()
         verifier = NLIVerifier(DebertaScorer(cfg.nli_model, cfg.model_device), cfg.nli_threshold)
+        search = res.retriever(cfg.options()).search
+        if cfg.redis_url and cfg.redis_url.get_secret_value():
+            redis = Redis.from_url(
+                cfg.redis_url.get_secret_value(),
+                socket_connect_timeout=0.1,
+                socket_timeout=0.1,
+                decode_responses=False,
+            )
+            stack.push_async_callback(redis.aclose)
+            search = RetrievalCache(
+                redis,
+                res.store,
+                search,
+                cfg.champsearch_api_key.get_secret_value().encode(),
+                cfg.model_dump_json(),
+            ).__call__
         agent = Agent(
             ChatModel(client, cfg.llm_model),
-            res.retriever(cfg.options()).search,
+            search,
             verifier,
             cfg.max_query_retries,
             cfg.context_top_k,

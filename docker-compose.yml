@@ -68,6 +68,18 @@ services:
       start_period: 60s
     networks: [backend]
 
+  redis:
+    profiles: [cache]
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks: [backend]
+
   champsearch-api:
     profiles: [api]
     build:
@@ -93,6 +105,7 @@ services:
       NEO4J_PASSWORD: ${NEO4J_PASSWORD:?Set NEO4J_PASSWORD in .env}
       QDRANT_URL: http://qdrant:6333
       QDRANT_API_KEY: ${QDRANT_API_KEY:?Set QDRANT_API_KEY in .env}
+      REDIS_URL: "${DOCKER_REDIS_URL:-}"
       CHAMPSEARCH_API_KEY: "${CHAMPSEARCH_API_KEY:-}"
       LLM_BASE_URL: "${DOCKER_LLM_BASE_URL:-http://host.docker.internal:11434/v1}"
     extra_hosts:
