@@ -25,6 +25,7 @@ from .cache import RetrievalCache
 
 
 class APISettings(AgentSettings):
+    champsearch_library: bool = False
     redis_url: SecretStr | None = None
     champsearch_api_key: SecretStr
 
